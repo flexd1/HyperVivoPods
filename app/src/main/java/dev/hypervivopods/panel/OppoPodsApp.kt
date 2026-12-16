@@ -1,0 +1,61 @@
+package dev.hypervivopods.panel
+
+import android.app.Application
+import android.util.Log
+import io.github.libxposed.service.XposedService
+import io.github.libxposed.service.XposedServiceHelper
+import dev.hypervivopods.panel.config.A2dpPreferences
+import dev.hypervivopods.panel.config.ConfigManager
+import dev.hypervivopods.panel.config.ConnectionPopupPreferences
+import dev.hypervivopods.panel.artwork.PodImagePrefs
+import dev.hypervivopods.panel.utils.AppVisibility
+import java.util.concurrent.CopyOnWriteArraySet
+
+class HyperVivoPodsApp : Application(), XposedServiceHelper.OnServiceListener {
+    override fun onCreate() {
+        super.onCreate()
+        AppVisibility.install(this)
+        XposedServiceHelper.registerListener(this)
+    }
+
+    override fun onServiceBind(service: XposedService) {
+        Log.d(TAG, "LSPosed service bound api=${service.apiVersion} framework=${service.frameworkName}/${service.frameworkVersionCode}")
+        xposedService = service
+        val prefs = getSharedPreferences(ConfigManager.PREFS_NAME, MODE_PRIVATE)
+        PodImagePrefs.syncToService(prefs, service)
+        ConnectionPopupPreferences.sync(prefs, service)
+        A2dpPreferences.sync(getSharedPreferences(A2dpPreferences.PREFS_NAME, MODE_PRIVATE), service)
+        notifyListeners(service)
+    }
+
+    override fun onServiceDied(service: XposedService) {
+        if (xposedService == service) {
+            Log.d(TAG, "LSPosed service died")
+            xposedService = null
+            notifyListeners(null)
+        }
+    }
+
+    private fun notifyListeners(service: XposedService?) {
+        listeners.forEach { it(service) }
+    }
+
+    companion object {
+        private const val TAG = "HyperVivoPods-App"
+
+        @Volatile
+        var xposedService: XposedService? = null
+            private set
+
+        private val listeners = CopyOnWriteArraySet<(XposedService?) -> Unit>()
+
+        fun addServiceListener(listener: (XposedService?) -> Unit) {
+            listeners.add(listener)
+            listener(xposedService)
+        }
+
+        fun removeServiceListener(listener: (XposedService?) -> Unit) {
+            listeners.remove(listener)
+        }
+    }
+}
